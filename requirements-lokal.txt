@@ -1,0 +1,11 @@
+# Paket minimum untuk menjalankan program deteksi di laptop (CPU), versi sama dengan train_colab.ipynb.
+# Pasang torch dulu dari indeks CPU:
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+# torch 2.5.1 dipakai karena DLL torch 2.15 diblokir Smart App Control Windows.
+ultralytics==8.4.174
+segmentation-models-pytorch==0.5.0
+mediapipe==1.1.0
+numpy<2.0.0
+pyyaml
+pandas
+scikit-learn

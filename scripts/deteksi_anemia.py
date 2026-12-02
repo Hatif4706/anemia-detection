@@ -65,9 +65,30 @@ def show(img):
 
 def rel(p):
     return str(p.relative_to(OUT)) if p.is_relative_to(OUT) else str(p)
-FIELDS = ["waktu", "sumber", "pipeline", "hasil", "prob_anemia", "latensi_ms", "file_hasil"]
+FIELDS = ["waktu", "sumber", "pipeline", "hasil", "prob_anemia", "latensi_ms", "kualitas", "file_hasil"]
 EXT = {".jpg", ".jpeg", ".png", ".bmp"}
-DEFAULT = {"pipeline": "p1", "kamera": 0, "ambang": 0.5}
+DEFAULT = {"pipeline": "p1", "kamera": 0, "ambang": 0.5, "jumlah_potret": 3}
+GUIDE = """Panduan foto (model dilatih dengan foto bercahaya terkontrol, jadi cahaya sangat berpengaruh):
+  - Cahaya putih merata dari depan. Hindari lampu kuning dan cahaya jendela dari samping.
+  - Jangan pakai flash dan hindari pantulan cahaya di konjungtiva.
+  - Tarik kelopak bawah sampai konjungtiva terlihat penuh. Kamera dekat, diam, dan fokus.
+  - Hasil akhir adalah rata-rata peluang dari potret yang kualitasnya baik."""
+
+
+def log_history(row):
+    new = not HISTORY.exists()
+    if not new and HISTORY.read_text(encoding="utf-8").split("\n", 1)[0].strip() != ",".join(FIELDS):
+        HISTORY.rename(OUT / f"riwayat_lama_{datetime.now():%Y%m%d_%H%M%S}.csv")  # format kolom lama
+        new = True
+    with open(HISTORY, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({"waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **row})
+
+
+def side_by_side(images, height=400):
+    return np.hstack([cv2.resize(i, (int(i.shape[1] * height / i.shape[0]), height)) for i in images])
 
 
 def load_settings():
@@ -100,66 +121,91 @@ class App:
         out = OUT / "citra" / f"{stamp}_{det.key}.png"
         write_image(out, overlay(img, r))
         p = r["prob_anemia"]
-        new = not HISTORY.exists()
-        with open(HISTORY, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, FIELDS)
-            if new:
-                w.writeheader()
-            w.writerow({"waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "sumber": source,
-                        "pipeline": det.key, "hasil": r["label"], "prob_anemia": "" if p is None else f"{p:.4f}",
-                        "latensi_ms": f"{r['total_ms']:.0f}", "file_hasil": rel(out)})
+        log_history({"sumber": source, "pipeline": det.key, "hasil": r["label"],
+                     "prob_anemia": "" if p is None else f"{p:.4f}", "latensi_ms": f"{r['total_ms']:.0f}",
+                     "kualitas": "; ".join(r["quality"]) or "baik", "file_hasil": rel(out)})
         detail = f"peluang anemia {p:.2f}" if p is not None else f"gagal di tahap {r['stage_failed']}"
         print(f"  {Path(source).name}: {r['label']} ({detail}), {r['total_ms']:.0f} ms -> {rel(out)}")
+        for q in r["quality"]:
+            print(f"    ! {q}")
         if det.note:
             print(f"  Catatan: {det.note}")
         return r, out
 
+    def finish_shots(self, frames):
+        """Klasifikasi setiap potret, lalu rata-rata peluang dari potret berkualitas baik."""
+        stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+        results, outs = [], []
+        for i, frame in enumerate(frames, 1):
+            raw = OUT / "foto_kamera" / f"{stamp}_{i}.png"
+            write_image(raw, frame)
+            r, out = self.run_one(frame, rel(raw))
+            results.append(r)
+            outs.append(read_image(out))
+        show(side_by_side(outs))
+        scored = [r for r in results if r["prob_anemia"] is not None]
+        good = [r for r in scored if not r["quality"]]
+        use = good or scored
+        if not use:
+            print("Hasil akhir: ROI tidak ditemukan di semua potret. Ulangi dengan konjungtiva terlihat penuh.")
+            return
+        prob = float(np.mean([r["prob_anemia"] for r in use]))
+        label = "Anemia" if prob >= self.det.threshold else "Non-anemia"
+        basis = f"{len(good)} potret baik" if good else f"{len(scored)} potret, SEMUA kualitasnya kurang"
+        print(f"Hasil akhir: {label} (rata-rata peluang anemia {prob:.2f} dari {basis}, total {len(frames)} potret)")
+        if not good:
+            print("  Hasil ini kurang dapat dipercaya. Perbaiki cahaya sesuai panduan lalu ulangi.")
+        log_history({"sumber": f"kamera {stamp} (rata-rata)", "pipeline": self.det.key, "hasil": label,
+                     "prob_anemia": f"{prob:.4f}", "latensi_ms": "",
+                     "kualitas": "baik" if good else "kurang", "file_hasil": ""})
+
     def camera(self):
+        n = self.s["jumlah_potret"]
+        print(GUIDE)
+        self.detector()  # muat model sebelum memotret
         if IN_COLAB:
             from google.colab.output import eval_js
             from IPython.display import Javascript, display
-            print("Izinkan akses kamera di browser. Tarik kelopak bawah, lalu klik tombol Potret.")
+            print(f"Izinkan akses kamera di browser, lalu klik tombol Potret {n} kali.")
             display(Javascript(JS_CAMERA))
+            frames = []
             try:
-                data = b64decode(eval_js("takePhoto()").split(",")[1])
+                for i in range(n):
+                    print(f"  Potret {i + 1}/{n}")
+                    data = b64decode(eval_js("takePhoto()").split(",")[1])
+                    frames.append(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR))
             except Exception as e:  # izin kamera ditolak atau kamera dipakai aplikasi lain: kembali ke menu
                 print(f"Kamera tidak bisa dibuka ({e}).\n"
                       "Klik ikon kamera/gembok di address bar, pilih Izinkan untuk colab.research.google.com, "
                       "pastikan Windows Settings > Privacy > Camera mengizinkan browser, lalu pilih [1] lagi. "
                       "Atau pakai [2] untuk unggah foto.")
                 return
-            frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-            raw = OUT / "foto_kamera" / f"{datetime.now():%Y%m%d_%H%M%S}.png"
-            write_image(raw, frame)
-            _, out = self.run_one(frame, rel(raw))
-            show(read_image(out))
+            self.finish_shots(frames)
             return
         cap = cv2.VideoCapture(self.s["kamera"], cv2.CAP_DSHOW)
         if not cap.isOpened():
             print(f"Kamera {self.s['kamera']} tidak bisa dibuka. Ganti nomor kamera di menu Pengaturan.")
             return
-        print("Jendela kamera terbuka. Tarik kelopak bawah, lalu tekan SPASI untuk memotret, ESC untuk batal.")
-        frame = None
-        while True:
+        print(f"Jendela kamera terbuka. Tekan SPASI {n} kali untuk memotret, ESC untuk berhenti.")
+        frames = []
+        while len(frames) < n:
             ok, f = cap.read()
             if not ok:
                 print("Gagal membaca frame dari kamera.")
                 break
-            cv2.imshow("Kamera - SPASI potret, ESC batal", f)
+            view = f.copy()
+            cv2.putText(view, f"Potret {len(frames) + 1}/{n} - SPASI potret, ESC berhenti", (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
+            cv2.imshow("Kamera", view)
             k = cv2.waitKey(1) & 0xFF
             if k == 27:
                 break
             if k == 32:
-                frame = f
-                break
+                frames.append(f)
         cap.release()
         cv2.destroyAllWindows()
-        if frame is None:
-            return
-        raw = OUT / "foto_kamera" / f"{datetime.now():%Y%m%d_%H%M%S}.png"
-        write_image(raw, frame)
-        _, out = self.run_one(frame, rel(raw))
-        show(read_image(out))
+        if frames:
+            self.finish_shots(frames)
 
     def file(self):
         hint = " [Enter = unggah dari laptop]" if IN_COLAB else ""
@@ -208,7 +254,8 @@ class App:
             print(f"  {r['waktu']}  {r['pipeline']:4s} {r['hasil']:19s} {r['prob_anemia']:>6s}  {Path(r['sumber']).name}")
 
     def settings(self):
-        print(f"Pipeline sekarang: {self.s['pipeline']} | kamera: {self.s['kamera']} | ambang: {self.s['ambang']}")
+        print(f"Pipeline sekarang: {self.s['pipeline']} | kamera: {self.s['kamera']} | "
+              f"potret: {self.s['jumlah_potret']} | ambang: {self.s['ambang']}")
         for k, (name, _) in PIPELINES.items():
             print(f"  {k:4s} {name}")
         v = input("Pipeline [Enter = tetap]: ").strip().lower()
@@ -217,6 +264,9 @@ class App:
         v = input("Nomor kamera [Enter = tetap]: ").strip()
         if v.isdigit():
             self.s["kamera"] = int(v)
+        v = input("Jumlah potret kamera 1-5 [Enter = tetap]: ").strip()
+        if v in {"1", "2", "3", "4", "5"}:
+            self.s["jumlah_potret"] = int(v)
         v = input("Ambang keputusan 0-1 [Enter = tetap]: ").strip().replace(",", ".")
         try:
             if v and 0 < float(v) < 1:
