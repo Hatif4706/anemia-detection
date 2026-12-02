@@ -120,7 +120,14 @@ class App:
             from IPython.display import Javascript, display
             print("Izinkan akses kamera di browser. Tarik kelopak bawah, lalu klik tombol Potret.")
             display(Javascript(JS_CAMERA))
-            data = b64decode(eval_js("takePhoto()").split(",")[1])
+            try:
+                data = b64decode(eval_js("takePhoto()").split(",")[1])
+            except Exception as e:  # izin kamera ditolak atau kamera dipakai aplikasi lain: kembali ke menu
+                print(f"Kamera tidak bisa dibuka ({e}).\n"
+                      "Klik ikon kamera/gembok di address bar, pilih Izinkan untuk colab.research.google.com, "
+                      "pastikan Windows Settings > Privacy > Camera mengizinkan browser, lalu pilih [1] lagi. "
+                      "Atau pakai [2] untuk unggah foto.")
+                return
             frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
             raw = OUT / "foto_kamera" / f"{datetime.now():%Y%m%d_%H%M%S}.png"
             write_image(raw, frame)
