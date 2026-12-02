@@ -62,8 +62,38 @@ class AnemiaDetector:
             t = torch.from_numpy(x.transpose(2, 0, 1).copy())[None].to(self.device)
             prob = float(torch.softmax(self.model(t), 1)[0, 1])
             out.update(prob_anemia=prob, label="Anemia" if prob >= self.threshold else "Non-anemia")
+        out["quality"] = quality_issues(image_bgr, mask) if roi is not None else []
         out["total_ms"] = (time.perf_counter() - t0) * 1000
         return out
+
+
+# Ambang dari citra Eyes-defy-anemia (2 Des 2026): area ROI 2,7-5%, kecerahan V 110-160,
+# pantulan ~0%. Ketajaman diukur setelah ROI diskalakan ke lebar 224 agar tidak bergantung resolusi;
+# pada citra val/uji nilainya 24,9-551 (persentil 5 = 39). Ambang dibuat di bawah rentang itu.
+MIN_AREA, MIN_V, MAX_V, MAX_GLARE, MIN_SHARP = 0.005, 80, 215, 0.03, 20
+
+
+def quality_issues(image_bgr: np.ndarray, mask: np.ndarray) -> list:
+    """Masalah foto di area ROI yang membuat warna konjungtiva tidak bisa dipercaya. Tidak mengubah model."""
+    m = mask > 0
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+    v, s = hsv[..., 2][m], hsv[..., 1][m]
+    x, y, w, h = cv2.boundingRect(mask)
+    gray = cv2.cvtColor(image_bgr[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+    gray = cv2.resize(gray, (224, max(1, round(h * 224 / w))), interpolation=cv2.INTER_AREA)
+    sharp = cv2.Laplacian(gray, cv2.CV_64F).var()
+    issues = []
+    if m.mean() < MIN_AREA:
+        issues.append("area konjungtiva terlalu kecil, dekatkan kamera dan tarik kelopak bawah")
+    if v.mean() < MIN_V:
+        issues.append("terlalu gelap, tambah cahaya putih dari depan")
+    elif v.mean() > MAX_V:
+        issues.append("terlalu terang, jauhkan lampu atau matikan flash")
+    if ((v > 245) & (s < 40)).mean() > MAX_GLARE:
+        issues.append("ada pantulan cahaya di konjungtiva, ubah sudut lampu")
+    if sharp < MIN_SHARP:
+        issues.append("foto buram, tahan kamera dan pastikan fokus")
+    return issues
 
 
 def overlay(image_bgr: np.ndarray, result: dict) -> np.ndarray:
@@ -78,4 +108,10 @@ def overlay(image_bgr: np.ndarray, result: dict) -> np.ndarray:
     (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)
     cv2.rectangle(img, (0, 0), (tw + 20, th + 20), (0, 0, 0), -1)
     cv2.putText(img, text, (10, th + 10), cv2.FONT_HERSHEY_SIMPLEX, scale, color, 2, cv2.LINE_AA)
+    if result.get("quality"):
+        warn = "Kualitas foto kurang, hasil kurang dapat dipercaya"
+        (ww, wh), _ = cv2.getTextSize(warn, cv2.FONT_HERSHEY_SIMPLEX, scale * 0.6, 1)
+        cv2.rectangle(img, (0, th + 20), (ww + 20, th + wh + 40), (0, 0, 0), -1)
+        cv2.putText(img, warn, (10, th + wh + 30), cv2.FONT_HERSHEY_SIMPLEX, scale * 0.6, (0, 165, 255), 1,
+                    cv2.LINE_AA)
     return img
