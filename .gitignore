@@ -11,6 +11,7 @@ models/*.task
 models/*.pt
 models/*.pth
 models/*.onnx
+models/*.tflite
 
 # Data & cache
 data/raw/images/
@@ -18,6 +19,7 @@ data/raw/masks/
 data/raw/metadata.csv
 data/raw/synthetic/
 data/raw/eyes_defy_anemia/
+data/raw/*.zip
 *.pt
 data/processed/
 data/splits/
@@ -29,3 +31,7 @@ runs/
 .idea/
 .DS_Store
 Thumbs.db
+hasil_colab/
+
+# Hasil program deteksi mandiri
+hasil_deteksi/
