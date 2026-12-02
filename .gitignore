@@ -32,3 +32,6 @@ runs/
 .DS_Store
 Thumbs.db
 hasil_colab/
+
+# Hasil program deteksi mandiri
+hasil_deteksi/
