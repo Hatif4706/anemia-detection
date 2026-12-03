@@ -39,8 +39,12 @@ async function takePhoto() {
   btn.textContent = 'Potret';
   const video = document.createElement('video');
   video.style.display = 'block';
-  const stream = await navigator.mediaDevices.getUserMedia({video: true});
-  document.body.appendChild(div); div.appendChild(video); div.appendChild(btn);
+  const box = document.createElement('div');  // kotak panduan, sama dengan guide_box() di Python
+  box.style.cssText = 'position:absolute;top:5%;height:90%;aspect-ratio:3/4;left:50%;transform:translateX(-50%);border:3px solid #0f0;pointer-events:none';
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:relative;display:inline-block';
+  const stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1920}, height: {ideal: 1080}}});
+  document.body.appendChild(div); wrap.appendChild(video); wrap.appendChild(box); div.appendChild(wrap); div.appendChild(btn);
   video.srcObject = stream; await video.play();
   google.colab.output.setIframeHeight(document.documentElement.scrollHeight, true);
   await new Promise((resolve) => btn.onclick = resolve);
@@ -51,6 +55,20 @@ async function takePhoto() {
   return canvas.toDataURL('image/jpeg', 0.95);
 }
 """
+
+
+def guide_box(w, h):
+    """Kotak portrait 3:4 di tengah frame. Citra dataset berbentuk 3:4 dengan mata memenuhi bingkai,
+    jadi potret dipotong ke kotak ini agar skalanya mendekati data pelatihan."""
+    bh = int(h * 0.9)
+    bw = min(w, bh * 3 // 4)
+    x0, y0 = (w - bw) // 2, (h - bh) // 2
+    return x0, y0, x0 + bw, y0 + bh
+
+
+def crop_guide(frame):
+    x0, y0, x1, y1 = guide_box(frame.shape[1], frame.shape[0])
+    return frame[y0:y1, x0:x1]
 
 
 def show(img):
@@ -72,6 +90,9 @@ GUIDE = """Panduan foto (model dilatih dengan foto bercahaya terkontrol, jadi ca
   - Cahaya putih merata dari depan. Hindari lampu kuning dan cahaya jendela dari samping.
   - Jangan pakai flash dan hindari pantulan cahaya di konjungtiva.
   - Tarik kelopak bawah sampai konjungtiva terlihat penuh. Kamera dekat, diam, dan fokus.
+  - Satu mata saja memenuhi kotak hijau, dengan kelopak bawah di separuh bawah kotak.
+    Hanya isi kotak yang dianalisis, seperti foto makro pada data pelatihan.
+  - Kamera HP (menu [2] File foto) biasanya lebih tajam daripada webcam laptop.
   - Hasil akhir adalah rata-rata peluang dari potret yang kualitasnya baik."""
 
 
@@ -173,7 +194,7 @@ class App:
                 for i in range(n):
                     print(f"  Potret {i + 1}/{n}")
                     data = b64decode(eval_js("takePhoto()").split(",")[1])
-                    frames.append(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR))
+                    frames.append(crop_guide(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)))
             except Exception as e:  # izin kamera ditolak atau kamera dipakai aplikasi lain: kembali ke menu
                 print(f"Kamera tidak bisa dibuka ({e}).\n"
                       "Klik ikon kamera/gembok di address bar, pilih Izinkan untuk colab.research.google.com, "
@@ -186,6 +207,10 @@ class App:
         if not cap.isOpened():
             print(f"Kamera {self.s['kamera']} tidak bisa dibuka. Ganti nomor kamera di menu Pengaturan.")
             return
+        # OpenCV membuka webcam di 640x480; minta resolusi tertinggi, driver memilih yang didukung
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        print(f"Resolusi kamera: {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))}")
         print(f"Jendela kamera terbuka. Tekan SPASI {n} kali untuk memotret, ESC untuk berhenti.")
         frames = []
         while len(frames) < n:
@@ -194,6 +219,8 @@ class App:
                 print("Gagal membaca frame dari kamera.")
                 break
             view = f.copy()
+            x0, y0, x1, y1 = guide_box(f.shape[1], f.shape[0])
+            cv2.rectangle(view, (x0, y0), (x1, y1), (0, 255, 0), 2)
             cv2.putText(view, f"Potret {len(frames) + 1}/{n} - SPASI potret, ESC berhenti", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
             cv2.imshow("Kamera", view)
@@ -201,7 +228,7 @@ class App:
             if k == 27:
                 break
             if k == 32:
-                frames.append(f)
+                frames.append(crop_guide(f))
         cap.release()
         cv2.destroyAllWindows()
         if frames:
