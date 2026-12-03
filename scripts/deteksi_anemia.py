@@ -85,7 +85,9 @@ def rel(p):
     return str(p.relative_to(OUT)) if p.is_relative_to(OUT) else str(p)
 FIELDS = ["waktu", "sumber", "pipeline", "hasil", "prob_anemia", "latensi_ms", "kualitas", "file_hasil"]
 EXT = {".jpg", ".jpeg", ".png", ".bmp"}
-DEFAULT = {"pipeline": "p1", "kamera": 0, "ambang": 0.5, "jumlah_potret": 3}
+DEFAULT = {"pipeline": "p1", "kamera": 0, "ambang": 0.5, "jumlah_potret": 3, "model": "skripsi"}
+# skripsi = model hasil penelitian; webcam = run Colab dengan augmentasi ala webcam (WEBCAM_AUG = True)
+MODEL_DIRS = {"skripsi": "models", "webcam": "models_webcam"}
 GUIDE = """Panduan foto (model dilatih dengan foto bercahaya terkontrol, jadi cahaya sangat berpengaruh):
   - Cahaya putih merata dari depan. Hindari lampu kuning dan cahaya jendela dari samping.
   - Jangan pakai flash dan hindari pantulan cahaya di konjungtiva.
@@ -127,12 +129,14 @@ def save_settings(s):
 class App:
     def __init__(self):
         self.s = load_settings()
-        self.det = None
+        self.det, self.loaded = None, None
 
     def detector(self):
-        if self.det is None or self.det.key != self.s["pipeline"] or self.det.threshold != self.s["ambang"]:
-            print(f"Memuat {PIPELINES[self.s['pipeline']][0]} ...")
-            self.det = AnemiaDetector(self.s["pipeline"], self.s["ambang"])
+        want = (self.s["pipeline"], self.s["ambang"], self.s["model"])
+        if self.det is None or self.loaded != want:
+            print(f"Memuat {PIPELINES[self.s['pipeline']][0]}, model {self.s['model']} ...")
+            self.det = AnemiaDetector(self.s["pipeline"], self.s["ambang"], MODEL_DIRS[self.s["model"]])
+            self.loaded = want
         return self.det
 
     def run_one(self, img, source):
@@ -281,13 +285,16 @@ class App:
             print(f"  {r['waktu']}  {r['pipeline']:4s} {r['hasil']:19s} {r['prob_anemia']:>6s}  {Path(r['sumber']).name}")
 
     def settings(self):
-        print(f"Pipeline sekarang: {self.s['pipeline']} | kamera: {self.s['kamera']} | "
+        print(f"Pipeline sekarang: {self.s['pipeline']} | model: {self.s['model']} | kamera: {self.s['kamera']} | "
               f"potret: {self.s['jumlah_potret']} | ambang: {self.s['ambang']}")
         for k, (name, _) in PIPELINES.items():
             print(f"  {k:4s} {name}")
         v = input("Pipeline [Enter = tetap]: ").strip().lower()
         if v in PIPELINES:
             self.s["pipeline"] = v
+        v = input("Model: skripsi atau webcam (folder models_webcam) [Enter = tetap]: ").strip().lower()
+        if v in MODEL_DIRS:
+            self.s["model"] = v
         v = input("Nomor kamera [Enter = tetap]: ").strip()
         if v.isdigit():
             self.s["kamera"] = int(v)

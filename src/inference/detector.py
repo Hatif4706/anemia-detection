@@ -21,16 +21,20 @@ PIPELINES = {
 
 
 class AnemiaDetector:
-    def __init__(self, pipeline: str = "p1", threshold: float = None):
+    def __init__(self, pipeline: str = "p1", threshold: float = None, model_dir: str = "models"):
+        """model_dir: "models" (model skripsi) atau "models_webcam" (run Colab dengan augmentasi ala webcam).
+        Model MediaPipe selalu diambil dari models/."""
         if pipeline not in PIPELINES:
             raise ValueError(f"pipeline harus salah satu dari {list(PIPELINES)}")
         cfg = load_config()
+        for k in ("yolo_detector", "unet_segmenter"):
+            cfg[k]["weights_out"] = cfg[k]["weights_out"].replace("models/", f"{model_dir}/", 1)
         self.key, (self.name, clf_file) = pipeline, PIPELINES[pipeline]
         self.threshold = cfg["classifier"]["decision_threshold"] if threshold is None else threshold
         self.size = cfg["classifier"]["input_size"]
         self.note = "classifier ROI mask ahli (P2 tidak punya classifier sendiri)" if pipeline == "p2" else ""
 
-        needed = [ROOT / "models" / clf_file]
+        needed = [ROOT / model_dir / clf_file]
         if pipeline == "p1":
             needed += [ROOT / cfg["yolo_detector"]["weights_out"], ROOT / cfg["unet_segmenter"]["weights_out"]]
         else:
