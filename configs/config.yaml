@@ -27,6 +27,11 @@ preprocessing:
   clahe_for_segmentation: true # CLAHE hanya untuk masukan YOLO/U-Net
   clahe_for_classifier: false # warna asli dipertahankan agar sinyal kepucatan tidak berubah
 
+augmentation:
+  # true = augmentasi ala webcam (resolusi rendah, blur, noise, JPEG, white balance) untuk model
+  # program deteksi, dilatih di run Colab terpisah. false = alur penelitian skripsi (Bab III).
+  webcam: false
+
 yolo_detector:
   model_type: "yolov8n.pt" # bobot pretrained COCO, di-fine-tune 1 kelas
   class_name: "konjungtiva_palpebral"

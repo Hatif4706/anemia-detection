@@ -22,6 +22,7 @@ from torch.utils.data import DataLoader, Dataset
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.preprocessing.dataset_loader import load_split
+from src.preprocessing.webcam_aug import webcam_degrade, webcam_enabled
 from src.utils import ROOT, get_device, load_config, read_image, set_seed
 
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
@@ -37,8 +38,8 @@ def build_mobilenet(pretrained: bool):
 
 
 class RoiDataset(Dataset):
-    def __init__(self, items, train, seed=0):
-        self.items, self.train = items, train
+    def __init__(self, items, train, seed=0, webcam=False):
+        self.items, self.train, self.webcam = items, train, webcam and train
         self.rng = np.random.default_rng(seed)
 
     def __len__(self):
@@ -47,6 +48,9 @@ class RoiDataset(Dataset):
     def __getitem__(self, i):
         path, y = self.items[i]
         img = read_image(path)
+        if self.webcam and self.rng.random() < 0.5:
+            # ROI webcam lebih kecil dari 224 px; geseran warna dibuat ringan karena warna = sinyal kepucatan
+            img = webcam_degrade(img, self.rng, long_side=(100, 224), color=0.4)
         if self.train:  # augmentasi sesuai Bab III: rotasi ±15°, flip, kecerahan ±15%
             if self.rng.random() < 0.5:
                 img = img[:, ::-1]
@@ -141,7 +145,7 @@ def main():
         ytr = np.array([y for _, y in tr])
         w = torch.tensor(len(ytr) / (2 * np.bincount(ytr, minlength=2).clip(min=1)), dtype=torch.float32, device=device)
         opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=c["weight_decay"])
-        tl = DataLoader(RoiDataset(tr, True, cfg["experiment"]["seed"]), batch_size=c["batch_size"], shuffle=True,
+        tl = DataLoader(RoiDataset(tr, True, cfg["experiment"]["seed"], webcam_enabled(cfg)), batch_size=c["batch_size"], shuffle=True,
                         num_workers=0)
         vl = DataLoader(RoiDataset(va, False), batch_size=c["batch_size"], num_workers=0)
         cal = DataLoader(RoiDataset(tr, False), batch_size=c["batch_size"], num_workers=0)

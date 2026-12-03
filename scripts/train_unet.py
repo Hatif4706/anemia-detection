@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.evaluation.metrics import EvaluationMetrics
 from src.preprocessing.dataset_loader import load_split
+from src.preprocessing.webcam_aug import webcam_degrade, webcam_enabled
 from src.segmentation.unet_segmenter import build_unet, to_tensor
 from src.utils import ROOT, apply_clahe, get_device, load_config, mask_bbox, pad_box, read_image, read_mask, set_seed
 
@@ -34,8 +35,11 @@ class CropDataset(Dataset):
     masukannya memang diperkecil ke 256x256.
     """
 
-    def __init__(self, df, size, pad_range, clahe, train, max_side=768):
+    def __init__(self, df, size, pad_range, clahe, train, max_side=768, webcam=False):
         self.items, self.size, self.pad_range, self.train = [], size, pad_range, train
+        # webcam: simpan potongan mentah agar degradasi terjadi sebelum CLAHE, seperti saat inferensi
+        self.webcam, self.clahe = webcam and train, clahe
+        store_clahe = clahe and not self.webcam
         margin = pad_range[1] + 0.2
         for _, r in df.iterrows():
             img = read_image(r["image_path"])
@@ -49,7 +53,7 @@ class CropDataset(Dataset):
             if s < 1.0:
                 ci = cv2.resize(ci, (int(ci.shape[1] * s), int(ci.shape[0] * s)), interpolation=cv2.INTER_AREA)
                 cm = cv2.resize(cm, (ci.shape[1], ci.shape[0]), interpolation=cv2.INTER_NEAREST)
-            self.items.append((apply_clahe(ci) if clahe else ci.copy(), cm.copy()))
+            self.items.append((apply_clahe(ci) if store_clahe else ci.copy(), cm.copy()))
             del img, m
         self.rng = np.random.default_rng(0)
 
@@ -66,6 +70,12 @@ class CropDataset(Dataset):
             x1, x2 = np.clip([x1 + dx, x2 + dx], 0, w)
             y1, y2 = np.clip([y1 + dy, y2 + dy], 0, h)
         ci, cm = img[y1:y2, x1:x2], m[y1:y2, x1:x2]
+        if self.webcam:
+            # konjungtiva pada potret webcam 3:4 kira-kira 150-450 px; separuh contoh tetap kualitas asli
+            if self.rng.random() < 0.5:
+                ci = webcam_degrade(np.ascontiguousarray(ci), self.rng, long_side=(150, 450))
+            if self.clahe:
+                ci = apply_clahe(np.ascontiguousarray(ci))
         if self.train:
             if self.rng.random() < 0.5:
                 ci, cm = ci[:, ::-1], cm[:, ::-1]
@@ -112,7 +122,8 @@ def main():
     device = get_device(cfg["experiment"]["device"])
     sd = str(ROOT / cfg["dataset"]["splits_dir"])
     clahe = cfg["preprocessing"]["clahe_for_segmentation"]
-    tr = CropDataset(load_split(sd, "train"), u["input_size"], u["train_crop_padding"], clahe, True)
+    tr = CropDataset(load_split(sd, "train"), u["input_size"], u["train_crop_padding"], clahe, True,
+                     webcam=webcam_enabled(cfg))
     va = CropDataset(load_split(sd, "val"), u["input_size"], u["train_crop_padding"], clahe, False)
     tl = DataLoader(tr, batch_size=u["batch_size"], shuffle=True, num_workers=0, drop_last=len(tr) > u["batch_size"])
     vl = DataLoader(va, batch_size=u["batch_size"], shuffle=False, num_workers=0)
