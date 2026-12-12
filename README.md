@@ -50,6 +50,37 @@ Data **sintetis** (`--source synthetic`) hanya untuk menguji bahwa kode berjalan
 
 ---
 
+## Batasan dan pantangan
+
+Sistem ini alat skrining awal untuk penelitian skripsi. Hasilnya tidak dapat dipakai sebagai diagnosis atau vonis
+anemia; pastikan dengan pemeriksaan kadar Hb di fasilitas kesehatan.
+
+Batasan:
+
+- Hasil sistem belum divalidasi oleh tenaga medis atau ahli klinis. Label kebenaran hanya berasal dari kadar Hb
+  laboratorium pada dataset.
+- Label Anemia/Non-anemia hanya berasal dari ambang peluang classifier (0,5). Program deteksi menaikkan ambang
+  untuk ROI kecil (0,70 sampai lebar 200 px), lihat `src/inference/detector.py`.
+- Sistem hanya membedakan Anemia dan Non-anemia. Jenis dan penyebab anemia, serta penyakit lain yang dapat
+  menimbulkan tanda serupa pada konjungtiva, tidak diteliti.
+- Data uji hanya 33 citra dari satu dataset (Eyes-defy-anemia). Model belum diuji pada foto webcam berlabel Hb.
+- Pada foto webcam yang memperlihatkan wajah, YOLOv8n sering tidak menemukan konjungtiva (32 dari 58 foto uji
+  coba). Pipeline 2 tidak menghasilkan ROI pada data uji.
+
+Pantangan saat mengambil citra (membuat hasil tidak akurat, umumnya condong ke Anemia):
+
+- Konjungtiva tampak kecil di gambar karena kamera terlalu jauh atau resolusi webcam rendah. Pada uji pengecilan
+  19 citra uji Non-anemia, 1 terbaca Anemia pada ukuran asli, 6 pada lebar ROI 120 px, dan 18 pada 60 px.
+- Cahaya berwarna (lampu kuning atau biru) dan white balance otomatis webcam. Warna kebiruan membuat 15 dari 19
+  citra Non-anemia terbaca Anemia.
+- Foto buram (kamera atau kepala bergerak, fokus belum terkunci), terlalu gelap, atau terlalu terang.
+- Pantulan cahaya di konjungtiva.
+- Kelopak bawah tidak ditarik, mata tertutup, atau mata melirik ke bawah. Kontur bisa menempel di garis kelopak
+  sehingga hasilnya tidak bermakna.
+- Filter kamera atau efek kecantikan yang mengubah warna kulit dan mata.
+
+---
+
 ## Cara menjalankan
 
 ```powershell

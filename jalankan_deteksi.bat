@@ -12,7 +12,7 @@ if not exist ".venv\Scripts\python.exe" (
 if not exist "models\unet_resnet34.pt" (
   echo Catatan: models\unet_resnet34.pt belum ada, jadi Pipeline 1 belum bisa dipakai.
   echo Unduh dari Google Drive: anemia-detection-colab/hasil/run_utama/models/unet_resnet34.pt
-  echo Sementara itu pilih p2b di menu [5] Pengaturan.
+  echo Sementara itu pilih p2 di menu [5] Pengaturan.
   echo.
 )
 ".venv\Scripts\python.exe" scripts\deteksi_anemia.py
